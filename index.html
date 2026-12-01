@@ -1,0 +1,1398 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>蘑菇辨識</title>
+<style>
+  :root {
+    --bg: #0f100e; --panel: #181a17; --line: #2d302a; --text: #f3f1ea; --muted: #a3a59c;
+    --accent: #f2a541; --ok: #3ddc84; --info: #58b6ff; --warn: #ffb020; --bad: #ff5a52;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--bg); color: var(--text);
+    font: 16px/1.5 system-ui, -apple-system, "PingFang HK", "Microsoft JhengHei", "Noto Sans TC", sans-serif;
+    -webkit-text-size-adjust: 100%;
+  }
+  .app { max-width: 720px; margin: 0 auto; padding: 16px 16px 40px; }
+
+  .top { display: flex; gap: 12px; align-items: center; margin-bottom: 12px; }
+  .mark { width: 40px; height: 40px; flex: none; border-radius: 9px; background: var(--accent); color: #1a1208; display: grid; place-items: center; }
+  .mark svg { width: 28px; height: 28px; }
+  h1 { font-size: 20px; margin: 0; line-height: 1.2; letter-spacing: .02em; }
+  .top p { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
+
+  .danger {
+    margin: 0 0 12px; padding: 10px 14px; border-radius: 12px; font-size: 13.5px;
+    background: #ff5a5214; border: 1px solid #ff5a5259; color: #ffd6d2;
+  }
+  .danger b { color: #fff; }
+
+  .status {
+    display: flex; gap: 14px; align-items: center; padding: 14px 16px; border-radius: 14px;
+    background: var(--panel); border: 1px solid var(--line); border-left: 6px solid var(--tone);
+  }
+  .status .icon {
+    width: 56px; height: 56px; flex: none; border-radius: 50%;
+    background: var(--tone); color: #0f100e; display: grid; place-items: center;
+  }
+  .status .icon svg { width: 34px; height: 34px; }
+  .status .big { font-size: clamp(20px, 5.2vw, 28px); font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
+  .status .sub { color: var(--muted); font-size: 13px; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .tone-idle { --tone: #6b6e76; } .tone-ok { --tone: var(--ok); } .tone-info { --tone: var(--info); }
+  .tone-warn { --tone: var(--warn); } .tone-bad { --tone: var(--bad); }
+
+  .warnline { margin-top: 8px; padding: 8px 12px; border-radius: 10px; font-size: 14px; font-weight: 600; }
+  .warnline.bad { background: #ff5a5224; color: #ffb7b1; }
+  .warnline.warn { background: #ffb0201f; color: #ffd98f; }
+  .warnline.info { background: #58b6ff1c; color: #c4e4ff; }
+
+  .results { margin-top: 8px; display: grid; gap: 6px; }
+  button.res {
+    display: grid; grid-template-columns: 48px 1fr auto; gap: 10px; align-items: center; justify-items: stretch;
+    text-align: left; min-height: 0; padding: 8px 10px; font-weight: 400;
+  }
+  .res img { width: 48px; height: 48px; object-fit: cover; border-radius: 8px; background: #000; display: block; }
+  .res .nm { font-weight: 700; overflow-wrap: anywhere; }
+  .res .pct { font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .bar { height: 6px; border-radius: 3px; background: #ffffff14; margin-top: 5px; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
+  .badge { display: inline-block; font-size: 12px; font-weight: 700; padding: 0 8px; border-radius: 999px; margin-left: 6px; vertical-align: 1px; white-space: nowrap; }
+  .badge.deadly { background: var(--bad); color: #170303; }
+  .badge.toxic { background: var(--warn); color: #1c1100; }
+  .badge.edible { background: var(--info); color: #03121f; }
+  .badge.unknown { background: #5d6067; color: #fff; }
+
+  .stage {
+    position: relative; margin: 12px 0; border-radius: 14px; overflow: hidden;
+    background: #000; border: 1px solid var(--line);
+  }
+  canvas { display: block; max-width: 100%; max-height: 62vh; width: auto; height: auto; margin: 0 auto; cursor: crosshair; touch-action: none; }
+  .placeholder {
+    aspect-ratio: 4 / 3; max-height: 62vh; width: 100%; display: grid; place-items: center;
+    text-align: center; color: var(--muted); padding: 24px;
+    background: radial-gradient(circle at 50% 45%, #f2a5411f 0 22%, transparent 23%), #121411;
+  }
+  .placeholder b { display: block; color: var(--text); font-size: 18px; margin-bottom: 4px; }
+  [hidden] { display: none !important; }
+  .toast {
+    position: absolute; left: 12px; right: 12px; bottom: 12px; background: #000d; color: #fff;
+    padding: 10px 12px; border-radius: 10px; font-size: 14px; opacity: 0; transform: translateY(6px);
+    transition: opacity .2s, transform .2s; pointer-events: none; z-index: 2;
+  }
+  .toast.show { opacity: 1; transform: none; }
+  .modal .toast { position: fixed; bottom: 20px; }
+
+  .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  button, .btn {
+    font: inherit; font-weight: 600; min-height: 52px; border-radius: 12px; border: 1px solid var(--line);
+    background: var(--panel); color: var(--text); padding: 10px 12px; cursor: pointer;
+    display: grid; place-items: center; text-align: center;
+  }
+  button:active, .btn:active { filter: brightness(1.2); }
+  button:disabled { opacity: .45; cursor: default; filter: none; }
+  .primary { grid-column: 1 / -1; min-height: 60px; font-size: 18px; background: var(--accent); color: #141414; border-color: var(--accent); }
+  .primary.on { background: transparent; color: var(--bad); border-color: var(--bad); }
+  .libbtn { border-color: var(--accent); color: var(--accent); }
+  .ask { grid-column: 1 / -1; min-height: 56px; font-size: 17px; border-color: var(--info); color: var(--info); }
+  button:focus-visible, .btn:focus-within, select:focus-visible, input:focus-visible { outline: 3px solid var(--info); outline-offset: 2px; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .boxhint { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--muted); font-size: 13px; margin: 8px 2px 0; }
+
+  .panel { margin-top: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 2px 16px 12px; }
+  .panel h2 { font-size: 16px; margin: 14px 0 6px; color: var(--accent); display: flex; align-items: baseline; gap: 10px; }
+  .panel h2 small { color: var(--muted); font-weight: 400; font-size: 13px; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px 0; border-top: 1px solid var(--line); }
+  .row > label, .row > .lab { font-weight: 600; flex: none; }
+  .row .grow { flex: 1; display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; white-space: nowrap; }
+  .row .right { display: flex; align-items: center; gap: 10px; }
+  .hint { color: var(--muted); font-size: 13px; margin: 4px 0 10px; }
+  select, input[type=text], input[type=password] {
+    font: inherit; color: var(--text); background: #0f100e; border: 1px solid var(--line);
+    border-radius: 10px; padding: 8px 10px; min-height: 44px; min-width: 0;
+  }
+  input[type=range] { accent-color: var(--accent); width: 100%; min-height: 32px; }
+  .small { min-height: 40px; padding: 6px 12px; font-size: 14px; }
+  .note { color: var(--muted); font-size: 13px; margin: 14px 2px 0; }
+  video.src { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+
+  .addform { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+  .addform .full { grid-column: 1 / -1; }
+  .btnrow { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+  .btnrow > * { flex: 1 1 auto; }
+  .libstat { color: var(--muted); font-size: 13px; margin: 10px 0 0; min-height: 1.5em; }
+  .empty { color: var(--muted); font-size: 14px; padding: 14px 0 4px; border-top: 1px solid var(--line); margin-top: 12px; }
+  .sp { border-top: 1px solid var(--line); padding: 12px 0 4px; margin-top: 12px; border-radius: 4px; }
+  .sp-head { display: flex; gap: 8px; align-items: center; }
+  .sp-head input { flex: 1; font-weight: 700; }
+  .sp > input { width: 100%; margin-top: 8px; font-size: 14px; min-height: 40px; }
+  .cnt { color: var(--muted); font-size: 13px; white-space: nowrap; }
+  .thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(68px, 1fr)); gap: 6px; margin-top: 8px; }
+  .th { position: relative; padding: 0; min-height: 0; aspect-ratio: 1; overflow: hidden; border-radius: 10px; }
+  .th img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .th.add { font-size: 28px; font-weight: 400; color: var(--muted); border-style: dashed; }
+  .th .tag { position: absolute; right: 3px; bottom: 3px; font-size: 10px; line-height: 1.4; background: #000c; color: #fff; padding: 0 4px; border-radius: 4px; }
+  .del { color: var(--bad); }
+  .sp.flash { animation: flash 1.4s ease-out; }
+  @keyframes flash { from { background: #f2a54140; } to { background: transparent; } }
+
+  .modal { position: fixed; inset: 0; background: #000d; display: grid; place-items: center; z-index: 10; padding: 12px; }
+  .sheet { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 14px; width: min(760px, 100%); max-height: 100%; overflow: auto; }
+  .sheet h3 { margin: 0 0 4px; font-size: 17px; }
+  #cropCanvas { border-radius: 10px; max-height: 60vh; }
+</style>
+</head>
+<body>
+<main class="app">
+  <header class="top">
+    <div class="mark" aria-hidden="true"><svg viewBox="0 0 48 48"><path fill="currentColor" d="M24 6C12.6 6 4.5 13.8 4.5 22.6c0 1.9 1.5 3.4 3.4 3.4h32.2c1.9 0 3.4-1.5 3.4-3.4C43.5 13.8 35.4 6 24 6z"/><path fill="currentColor" d="M17.6 28.5h12.8l1.4 10.8c.3 2.2-1.4 4.2-3.6 4.2h-8.4c-2.2 0-3.9-2-3.6-4.2z"/></svg></div>
+    <div>
+      <h1>蘑菇辨識</h1>
+      <p>用鏡頭對比你自己嘅蘑菇圖庫，再可以問 AI</p>
+    </div>
+  </header>
+
+  <p class="danger" role="note"><b>唔可以靠呢個程式判斷食唔食得。</b>好多劇毒菇（例如鵝膏菌）同可食菇外形幾乎一樣，相片、本機比對同 AI 都會錯。野外採到嘅菇唔好食；誤食請即刻求醫，並帶埋剩低嘅菇。</p>
+
+  <section class="status tone-idle" id="status" data-state="IDLE">
+    <div class="icon" id="icon" aria-hidden="true"></div>
+    <div>
+      <div class="big" id="msg" aria-live="off">未開始</div>
+      <div class="sub" id="sub">撳「開啟鏡頭」或者「上載相片辨識」</div>
+    </div>
+  </section>
+  <div class="warnline" id="warnline" hidden></div>
+  <section class="results" id="results" aria-label="最相似嘅品種" hidden></section>
+
+  <section class="answer panel" id="answer" hidden style="padding:10px 16px">
+    <div class="hint" id="ansQ" style="margin:0"></div>
+    <div id="ansA" style="font-size:17px;font-weight:600"></div>
+  </section>
+
+  <section class="stage">
+    <canvas id="view" width="640" height="480" hidden></canvas>
+    <div class="placeholder" id="placeholder">
+      <div><b>鏡頭或者相片會喺呢度顯示</b>將蘑菇放入白框；喺畫面拖一個框，就只比對框入面</div>
+    </div>
+    <div class="toast" id="toast" role="alert"></div>
+  </section>
+
+  <section class="actions">
+    <button class="primary" id="btnCam" type="button">開啟鏡頭</button>
+    <button id="btnSnap" type="button" disabled>影低辨識</button>
+    <label class="btn" for="photo">上載相片辨識</label>
+    <input class="sr" id="photo" type="file" accept="image/*">
+    <button id="btnFlip" type="button">轉前/後鏡頭</button>
+    <button class="libbtn" id="btnLib" type="button">自訂圖庫</button>
+    <button class="ask" id="btnAsk" type="button">問 AI：呢個係咩菇？</button>
+  </section>
+  <div class="boxhint" id="boxhint" hidden>
+    <span>喺畫面拖一個框，就只比對框入面</span>
+    <button class="small" id="btnBox" type="button">重設框</button>
+  </div>
+
+  <section class="panel" id="lib">
+    <h2>自訂圖庫 <small id="libCount">0 種 · 0 張</small></h2>
+    <p class="hint">每種菇放 3–10 張唔同角度、唔同光線嘅相，最好菇喺相中間、佔大部分畫面。相片同設定只會存喺呢部機嘅瀏覽器。</p>
+    <div class="addform">
+      <input id="newName" type="text" maxlength="40" placeholder="品種名稱，例如：毒蠅傘" aria-label="新品種名稱">
+      <select id="newTox" aria-label="毒性標記">
+        <option value="unknown">毒性未知</option>
+        <option value="deadly">劇毒</option>
+        <option value="toxic">有毒</option>
+        <option value="edible">可食（要專家確認）</option>
+      </select>
+      <div class="btnrow full" style="margin-top:0">
+        <label class="btn small" for="newFiles">揀相加入</label>
+        <input class="sr" id="newFiles" type="file" accept="image/*" multiple>
+        <button class="small" id="btnNewFrame" type="button">加入畫面框內</button>
+      </div>
+    </div>
+    <p class="hint" style="margin-top:8px">冇填名就撳「揀相加入」，會用檔名分類：<code>毒蠅傘_1.jpg</code>、<code>毒蠅傘_2.jpg</code> 會歸做「毒蠅傘」。名入面可以加（劇毒）、（有毒）、（可食）或者（未知）。</p>
+    <div class="btnrow">
+      <label class="btn small" for="dirInput" id="dirLabel">匯入成個資料夾</label>
+      <input class="sr" id="dirInput" type="file" webkitdirectory multiple>
+      <button class="small" id="btnExport" type="button">匯出圖庫</button>
+      <label class="btn small" for="jsonInput">匯入圖庫檔</label>
+      <input class="sr" id="jsonInput" type="file" accept=".json,application/json">
+      <button class="small del" id="btnClear" type="button">清空圖庫</button>
+    </div>
+    <p class="hint" style="margin-top:8px" id="dirHint">「匯入成個資料夾」：揀一個大資料夾，入面每個子資料夾就係一種菇，資料夾名就係品種名，例如 <code>蘑菇/毒蠅傘（劇毒）/1.jpg</code>。</p>
+    <p class="libstat" id="libStat" aria-live="polite"></p>
+    <div class="empty" id="libEmpty">圖庫未有相。用上面嘅方法加入你揾到嘅蘑菇相。</div>
+    <div id="spList"></div>
+  </section>
+
+  <section class="panel">
+    <h2>設定</h2>
+    <div class="row" style="border-top:0">
+      <label for="voice">語音讀出結果</label>
+      <div class="right">
+        <button class="small" id="btnTest" type="button">測試聲音</button>
+        <select id="voice">
+          <option value="yue">廣東話</option>
+          <option value="cmn">普通話</option>
+          <option value="en">English</option>
+          <option value="off">關閉</option>
+        </select>
+      </div>
+    </div>
+    <div class="row">
+      <label for="level">判斷門檻</label>
+      <div class="grow"><span>嚴格</span><input id="level" type="range" min="0" max="4" step="1" value="2"><span>寬鬆</span></div>
+    </div>
+    <p class="hint" style="margin-top:-4px">成日將唔相關嘅嘢認成某種菇，就拉向「嚴格」；成日講「唔似圖庫入面嘅品種」，就拉向「寬鬆」。</p>
+  </section>
+
+  <section class="panel">
+    <h2>AI 助手（DeepSeek）</h2>
+    <div class="addform" style="grid-template-columns:1fr">
+      <input id="aiQ" type="text" maxlength="200" placeholder="想問咩？留空就問「呢個係咩菇？」" aria-label="問 AI 嘅問題">
+    </div>
+    <div class="row" style="margin-top:8px"><span class="lab">DeepSeek API Key</span><span class="hint" id="keyState" style="margin:0">未設定</span></div>
+    <div class="btnrow" style="margin-top:0">
+      <input id="keyInput" type="password" autocomplete="off" spellcheck="false" placeholder="sk-…" aria-label="DeepSeek API Key" style="flex:3 1 160px">
+      <button class="small" id="btnKeySave" type="button">儲存</button>
+      <button class="small" id="btnKeyClear" type="button" hidden>清除</button>
+    </div>
+    <p class="hint" style="margin-top:8px">Key 只會存喺呢部機嘅瀏覽器，唔會上傳到 GitHub。問 AI 時，框入面嘅畫面同本機比對結果會傳去 DeepSeek。冇 Key 都用得，只會讀出圖庫比對結果。</p>
+  </section>
+
+  <p class="note">本機比對只係睇顏色、紋理同形狀，同你圖庫入面嘅相比較，唔係真正嘅品種鑑定；準確度好視乎你放入去嘅相。AI 嘅回答亦可能錯。任何情況都唔好靠佢決定食唔食野生菇。</p>
+</main>
+
+<div class="modal" id="cropModal" role="dialog" aria-modal="true" aria-labelledby="cropTitle" hidden>
+  <div class="sheet">
+    <h3 id="cropTitle">裁剪：框住蘑菇</h3>
+    <p class="hint">喺相上面拖一個框，框住蘑菇，比對時只會用框入面。</p>
+    <canvas id="cropCanvas" width="10" height="10"></canvas>
+    <div class="btnrow">
+      <button class="small" id="cropSave" type="button" style="border-color:var(--accent);color:var(--accent)">儲存</button>
+      <button class="small" id="cropFull" type="button">用全張</button>
+      <button class="small del" id="cropDel" type="button">刪除呢張相</button>
+      <button class="small" id="cropCancel" type="button">取消</button>
+    </div>
+  </div>
+</div>
+
+<video class="src" id="cam" playsinline muted></video>
+
+<script>
+(() => {
+'use strict';
+
+/* CORE-BEGIN: 純運算,無 DOM */
+const FEAT_SIZE = 112;                                  // 比對用縮圖(正方形)嘅邊長
+const HUE_BINS = 16, CHROMA_LEN = HUE_BINS * 4, GRAY_BINS = 5, COLOR_LEN = CHROMA_LEN + GRAY_BINS;
+const HOG_BINS = 9, HOG_LEN = HOG_BINS * 5, LBP_LEN = 20, LAY_N = 4, LAY_LEN = LAY_N * LAY_N * 3;
+const PRIOR = [0.45, 0.2, 0.25, 0.1];                  // 顏色、紋理、邊緣方向、佈局嘅預設比重
+const DEFAULT_MODEL = { mi: [0.85, 0.99, 0.94, 0.8], mo: [0.45, 0.975, 0.9, 0.55], w: [0.7, 0.05, 0.1, 0.15] };   // 圖庫太少相時用
+const CUT = [0.84, 0.75, 0.66, 0.58, 0.5];               // 判斷門檻 0..4(嚴格→寬鬆)
+const FULL_SCORE = 1.15;                               // 分數去到呢度就當最高
+const FG_FLOOR = 0.02, FG_POW = 4;                     // 背景壓低程度
+const AMBIG_GAP = 0.08;                                 // 頭兩名差唔多就講「可能係 A 或者 B」
+
+// L1 正規化再開方(Hellinger),之後兩個向量做內積就係 Bhattacharyya 相似度
+function sqrtNormalize(v, from, to, scale) {
+  let s = 0;
+  for (let i = from; i < to; i++) s += v[i];
+  if (s > 0) for (let i = from; i < to; i++) v[i] = Math.sqrt(v[i] / s) * scale;
+}
+function lbpCode(g, i, ring, c) {
+  const first = g[i + ring[0]] >= c ? 1 : 0;
+  let ones = first, trans = 0, prev = first;
+  for (let k = 1; k < 8; k++) {
+    const b = g[i + ring[k]] >= c ? 1 : 0;
+    ones += b; if (b !== prev) trans++; prev = b;
+  }
+  if (prev !== first) trans++;
+  return trans <= 2 ? ones : 9;           // 旋轉不變嘅 uniform LBP(10 類)
+}
+
+// 由 S×S 嘅 RGBA 計特徵:顏色分佈、紋理(LBP)、邊緣方向(HOG)、顏色佈局。
+// 權重:越近中間越高;而喺邊緣常見、中間少見嘅顏色當係背景,權重降低。
+function featurize(px, S) {
+  const n = S * S, c0 = (S - 1) / 2, sig2 = 2 * Math.pow(0.42 * S, 2);
+  const gray = new Float32Array(n), wgt = new Float32Array(n), qb = new Uint8Array(n);
+  const hb = new Float32Array(64), hc = new Float32Array(64);
+  const ring = Math.max(2, Math.round(S * 0.1)), m1 = Math.round(S * 0.25), m2 = S - m1;
+  for (let y = 0, i = 0, p = 0; y < S; y++) for (let x = 0; x < S; x++, i++, p += 4) {
+    const r = px[p], g = px[p + 1], b = px[p + 2], k = (r >> 6) * 16 + (g >> 6) * 4 + (b >> 6);
+    qb[i] = k;
+    gray[i] = 0.299 * r + 0.587 * g + 0.114 * b;
+    if (x < ring || y < ring || x >= S - ring || y >= S - ring) hb[k]++;
+    else if (x >= m1 && x < m2 && y >= m1 && y < m2) hc[k]++;
+  }
+  let sb = 0, sc = 0;
+  for (let k = 0; k < 64; k++) { sb += hb[k]; sc += hc[k]; }
+  const fg = new Float32Array(64);
+  for (let k = 0; k < 64; k++) {
+    const pc = hc[k] / sc + 0.002, pb = hb[k] / sb + 0.002, f = pc / (pc + pb);   // 0 = 似背景,1 = 似前景
+    fg[k] = FG_FLOOR + (1 - FG_FLOOR) * Math.pow(f, FG_POW);
+  }
+  const color = new Float32Array(COLOR_LEN), lay = new Float32Array(LAY_LEN), layW = new Float32Array(LAY_N * LAY_N), layN = new Float32Array(LAY_N * LAY_N);
+  for (let y = 0, i = 0, p = 0; y < S; y++) {
+    const cy = Math.min(LAY_N - 1, (y * LAY_N / S) | 0);
+    for (let x = 0; x < S; x++, i++, p += 4) {
+      const r = px[p], g = px[p + 1], b = px[p + 2];
+      const dx = x - c0, dy = y - c0, w = Math.exp(-(dx * dx + dy * dy) / sig2) * fg[qb[i]];
+      wgt[i] = w;
+      const mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
+      const mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
+      const d = mx - mn, v = mx / 255, s = mx ? d / mx : 0;
+      if (s >= 0.2 && v >= 0.15) {
+        let h;
+        if (mx === r) h = ((g - b) / d) % 6; else if (mx === g) h = (b - r) / d + 2; else h = (r - g) / d + 4;
+        h /= 6; if (h < 0) h += 1;
+        const hf = h * HUE_BINS - 0.5;
+        let h0 = Math.floor(hf); const fr = hf - h0;
+        h0 = (h0 + HUE_BINS) % HUE_BINS;
+        const base = ((s >= 0.55 ? 2 : 0) + (v >= 0.6 ? 1 : 0)) * HUE_BINS;
+        color[base + h0] += w * (1 - fr);
+        color[base + (h0 + 1) % HUE_BINS] += w * fr;
+      } else {                              // 灰、白、黑:按光暗分 5 格
+        const gf = v * (GRAY_BINS - 1), g0 = Math.min(GRAY_BINS - 2, Math.floor(gf)), fr = gf - g0;
+        color[CHROMA_LEN + g0] += w * (1 - fr);
+        color[CHROMA_LEN + g0 + 1] += w * fr;
+      }
+      const cell = cy * LAY_N + Math.min(LAY_N - 1, (x * LAY_N / S) | 0), q = cell * 3;
+      lay[q] += w * (r + g + b) / 765; lay[q + 1] += w * ((r - g) / 510 + 0.5); lay[q + 2] += w * (((r + g) / 2 - b) / 510 + 0.5);
+      layW[cell] += w; layN[cell]++;
+    }
+  }
+  sqrtNormalize(color, 0, COLOR_LEN, 1);
+  // 每格平均色;背景(權重低)嘅格會趨向中性灰,唔會主導比對
+  for (let k = 0; k < LAY_N * LAY_N; k++) {
+    const lam = 0.25 * layN[k];
+    for (let j = 0; j < 3; j++) lay[k * 3 + j] = (lay[k * 3 + j] + 0.5 * lam) / (layW[k] + lam || 1);
+  }
+
+  const hog = new Float32Array(HOG_LEN), lbp = new Float32Array(LBP_LEN);
+  const R1 = [-S - 1, -S, -S + 1, 1, S + 1, S, S - 1, -1], R2 = R1.map(o => o * 2);
+  const half = S / 2;
+  for (let y = 2; y < S - 2; y++) for (let x = 2; x < S - 2; x++) {
+    const i = y * S + x, w = wgt[i];
+    const gx = (gray[i - S + 1] + 2 * gray[i + 1] + gray[i + S + 1]) - (gray[i - S - 1] + 2 * gray[i - 1] + gray[i + S - 1]);
+    const gy = (gray[i + S - 1] + 2 * gray[i + S] + gray[i + S + 1]) - (gray[i - S - 1] + 2 * gray[i - S] + gray[i - S + 1]);
+    const mag = Math.sqrt(gx * gx + gy * gy);
+    if (mag > 4) {
+      let a = Math.atan2(gy, gx); if (a < 0) a += Math.PI;
+      const af = a / Math.PI * HOG_BINS - 0.5;
+      let a0 = Math.floor(af); const fr = af - a0;
+      a0 = (a0 + HOG_BINS) % HOG_BINS; const a1 = (a0 + 1) % HOG_BINS;
+      const cell = ((y >= half ? 2 : 0) + (x >= half ? 1 : 0)) * HOG_BINS, m = mag * w;
+      hog[cell + a0] += m * (1 - fr); hog[cell + a1] += m * fr;
+      hog[36 + a0] += m * (1 - fr); hog[36 + a1] += m * fr;
+    }
+    const c = gray[i] + 3;
+    lbp[lbpCode(gray, i, R1, c)] += w;
+    lbp[10 + lbpCode(gray, i, R2, c)] += w;
+  }
+  for (let k = 0; k < 5; k++) sqrtNormalize(hog, k * HOG_BINS, (k + 1) * HOG_BINS, 1 / Math.sqrt(5));
+  sqrtNormalize(lbp, 0, 10, Math.SQRT1_2);
+  sqrtNormalize(lbp, 10, 20, Math.SQRT1_2);
+  return { c: color, l: lbp, g: hog, y: lay };
+}
+
+function dot(a, b) { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * b[i]; return s; }
+function layoutSim(a, b) {
+  let d = 0;
+  for (let i = 0; i < a.length; i++) { const e = a[i] - b[i]; d += e * e; }
+  return Math.exp(-(d / a.length) / 0.02);
+}
+// 四項相似度:顏色、紋理、邊緣方向、佈局
+function compSims(a, b) { return [dot(a.c, b.c), dot(a.l, b.l), dot(a.g, b.g), layoutSim(a.y, b.y)]; }
+const priorSum = s => PRIOR[0] * s[0] + PRIOR[1] * s[1] + PRIOR[2] * s[2] + PRIOR[3] * s[3];
+function pairSims(a, im) { const s1 = compSims(a, im.f), s2 = compSims(a, im.ff); return priorSum(s1) >= priorSum(s2) ? s1 : s2; }
+// 用模型將四項變成一個分數:0 ≈ 一般唔同品種,1 ≈ 一般同一品種
+function scoreWith(m, s) {
+  let t = 0;
+  for (let k = 0; k < 4; k++) {
+    if (!m.w[k]) continue;
+    const span = Math.max(0.05, m.mi[k] - m.mo[k]);
+    t += m.w[k] * Math.max(-2, Math.min(2, (s[k] - m.mo[k]) / span));
+  }
+  return t;
+}
+// 由圖庫「學」:比較同品種/唔同品種嘅相,邊項分得開就俾多啲比重
+function buildModel(lib) {
+  const items = [];
+  lib.forEach((sp, si) => sp.images.forEach(im => { if (im.f) items.push([si, im]); }));
+  const n = items.length, step = Math.max(1, Math.floor(n * (n - 1) / 2 / 30000));
+  const sin = [[], [], [], []], sout = [[], [], [], []];
+  let k = 0;
+  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+    const same = items[i][0] === items[j][0];
+    if (!same && (k++ % step)) continue;
+    const s = pairSims(items[i][1].f, items[j][1]), dst = same ? sin : sout;
+    for (let c = 0; c < 4; c++) dst[c].push(s[c]);
+  }
+  if (sin[0].length < 2 || sout[0].length < 3) return { ...DEFAULT_MODEL, learned: false };
+  const mean = a => a.reduce((x, y) => x + y, 0) / a.length;
+  const vari = (a, m) => a.reduce((x, y) => x + (y - m) * (y - m), 0) / a.length;
+  const mi = [], mo = [], w = [];
+  for (let c = 0; c < 4; c++) {
+    mi[c] = mean(sin[c]); mo[c] = mean(sout[c]);
+    const sd = Math.sqrt((vari(sin[c], mi[c]) + vari(sout[c], mo[c])) / 2);
+    const d = Math.min(4, Math.max(0, mi[c] - mo[c]) / (sd + 0.01));
+    w[c] = d < 0.2 ? 0 : PRIOR[c] * d;
+  }
+  const tw = w.reduce((x, y) => x + y, 0);
+  if (!tw) return { ...DEFAULT_MODEL, learned: false };
+  return { mi, mo, w: w.map(x => x / tw), learned: true };
+}
+// 每種菇取最似嗰張(相片同左右反轉都試)
+function rankSpecies(q, lib, m) {
+  const out = [];
+  for (const sp of lib) {
+    let best = -Infinity, img = null;
+    for (const im of sp.images) {
+      if (!im.f) continue;
+      const s = Math.max(scoreWith(m, compSims(q, im.f)), scoreWith(m, compSims(q, im.ff)));
+      if (s > best) { best = s; img = im; }
+    }
+    if (img) out.push({ sp, raw: best, img });
+  }
+  return out.sort((a, b) => b.raw - a.raw);
+}
+function decide(ranked, level) {
+  if (!ranked.length) return { kind: 'EMPTY', top: [] };
+  const top = ranked.slice(0, 5).map(r => ({ ...r, conf: Math.max(0, Math.min(0.99, r.raw / FULL_SCORE)) }));   // 最多 99%:相似唔等於肯定
+  if (top[0].conf < CUT[level]) return { kind: 'UNKNOWN', top };
+  if (top[1] && top[0].conf - top[1].conf < AMBIG_GAP) return { kind: 'AMBIG', top };
+  return { kind: 'MATCH', top };
+}
+
+// 由檔名/資料夾名分類
+const TOX_WORDS = { '劇毒': 'deadly', '剧毒': 'deadly', '有毒': 'toxic', '可食': 'edible', '未知': 'unknown' };
+function parseName(raw) {
+  let tox = null;
+  const name = String(raw || '').normalize('NFC')
+    .replace(/[\s_-]*[(（\[【]\s*(劇毒|剧毒|有毒|可食|未知)\s*[)）\]】]/g, (m, w) => { tox = TOX_WORDS[w]; return ' '; })
+    .replace(/\s+/g, ' ').trim();
+  return { name, tox };
+}
+function stemOf(filename) {
+  let s = String(filename).replace(/\.[^.]+$/, ''), prev;
+  do { prev = s; s = s.replace(/[\s_.-]*[(（]?\d+[)）]?$/, '').trim(); } while (s !== prev && s);
+  return s;
+}
+const CAMERA_STEM = /^(img|dsc|dscn|dscf|pxl|photo|image|images|screenshot|圖片|相片|截圖|微信圖片|mmexport|wp)$/i;
+function groupKey(file, isDir) {
+  const rel = String(file.webkitRelativePath || '').split('/').filter(Boolean);
+  if (isDir && rel.length >= 3) return rel[1];
+  if (isDir && rel.length === 2) return rel[0];
+  const st = stemOf(file.name);
+  return st && !CAMERA_STEM.test(st) ? st : '未命名';
+}
+/* CORE-END */
+
+// ---------- 文字 ----------
+const TOX_KEYS = ['unknown', 'deadly', 'toxic', 'edible'];
+const TOX_RANK = { deadly: 3, toxic: 2, unknown: 1, edible: 0 };
+const TOX_TONE = { deadly: 'bad', toxic: 'warn', edible: 'info', unknown: 'idle' };
+const TXT = {
+  yue: {
+    IDLE: '未開始', WAIT: '分析緊…', LOADING: '載入緊圖庫…', START: '開始辨識', EMPTY: '圖庫未有相',
+    EMPTY_SUB: '撳「自訂圖庫」加入你揾到嘅蘑菇相', UNKNOWN: '唔似圖庫入面嘅品種', NOSRC: '請先開鏡頭或者上載相片',
+    BIG: n => '似：' + n, MATCH: (n, p) => `似${n}，相似度${p}%`, AMBIG: (a, b) => `可能係${a}或者${b}`,
+    SIM: '相似度', BEST: '最似', LOW: '未夠門檻', AIM: '將蘑菇放入白框',
+    TOXL: { deadly: '劇毒', toxic: '有毒', edible: '可食（要專家確認）', unknown: '毒性未知' },
+    TOXSAY: { deadly: '圖庫標明劇毒，千祈唔好食，摸完要洗手', toxic: '圖庫標明有毒，唔好食', edible: '圖庫標明可食，但相似嘅毒菇好多，唔可以單靠呢個判斷', unknown: '毒性未知，唔好食' },
+    WARN: { deadly: '圖庫標明劇毒：千祈唔好食，摸完要洗手。', toxic: '圖庫標明有毒：唔好食。', edible: '圖庫標明可食，但好多劇毒菇外形幾乎一樣，唔可以靠呢個判斷。' },
+    ASK: '呢個係咩菇？', THINK: '等我睇下', NOKEY: '未設定 DeepSeek API Key，所以只可以講圖庫比對結果',
+    ERR_KEY: 'DeepSeek API Key 唔啱，請重新輸入', ERR_PAY: 'DeepSeek 戶口餘額不足', ERR_BUSY: 'DeepSeek 而家太忙，請遲啲再試',
+    ERR_NET: '連唔到 DeepSeek，請檢查網絡', ERR_TIME: 'DeepSeek 回應太慢，請再試', ERR: 'AI 回答失敗',
+    TEST: '聲音測試。蘑菇辨識已經準備好。', Q: '問題', CTX: '本機圖庫比對結果（只靠顏色同紋理，好容易錯）',
+    CTX_EMPTY: '用戶圖庫未有相', CTX_UNKNOWN: '唔似用戶圖庫任何品種', SEP: '。'
+  },
+  cmn: {
+    IDLE: '未開始', WAIT: '分析中…', LOADING: '正在載入圖庫…', START: '開始辨識', EMPTY: '圖庫還沒有照片',
+    EMPTY_SUB: '按「自訂圖庫」加入你找到的蘑菇照片', UNKNOWN: '不像圖庫裏的品種', NOSRC: '請先開鏡頭或上載照片',
+    BIG: n => '像：' + n, MATCH: (n, p) => `像${n}，相似度${p}%`, AMBIG: (a, b) => `可能是${a}或${b}`,
+    SIM: '相似度', BEST: '最像', LOW: '未達門檻', AIM: '把蘑菇放進白框',
+    TOXL: { deadly: '劇毒', toxic: '有毒', edible: '可食（要專家確認）', unknown: '毒性未知' },
+    TOXSAY: { deadly: '圖庫標明劇毒，千萬不要吃，摸過要洗手', toxic: '圖庫標明有毒，不要吃', edible: '圖庫標明可食，但相似的毒菇很多，不能只靠這個判斷', unknown: '毒性未知，不要吃' },
+    WARN: { deadly: '圖庫標明劇毒：千萬不要吃，摸過要洗手。', toxic: '圖庫標明有毒：不要吃。', edible: '圖庫標明可食，但很多劇毒菇外形幾乎一樣，不能靠這個判斷。' },
+    ASK: '這是什麼菇？', THINK: '我看一下', NOKEY: '未設定 DeepSeek API Key，所以只能說圖庫比對結果',
+    ERR_KEY: 'DeepSeek API Key 不正確，請重新輸入', ERR_PAY: 'DeepSeek 帳戶餘額不足', ERR_BUSY: 'DeepSeek 現在太忙，請稍後再試',
+    ERR_NET: '連不上 DeepSeek，請檢查網絡', ERR_TIME: 'DeepSeek 回應太慢，請再試', ERR: 'AI 回答失敗',
+    TEST: '聲音測試。蘑菇辨識已經準備好。', Q: '問題', CTX: '本機圖庫比對結果（只靠顏色和紋理，很容易錯）',
+    CTX_EMPTY: '用戶圖庫還沒有照片', CTX_UNKNOWN: '不像用戶圖庫任何品種', SEP: '。'
+  },
+  en: {
+    IDLE: 'Not started', WAIT: 'Analysing…', LOADING: 'Loading library…', START: 'Identification started', EMPTY: 'Library is empty',
+    EMPTY_SUB: 'Tap “自訂圖庫” to add your mushroom photos', UNKNOWN: 'Not like anything in the library', NOSRC: 'Open the camera or upload a photo first',
+    BIG: n => 'Looks like: ' + n, MATCH: (n, p) => `Looks like ${n}, ${p}% similar`, AMBIG: (a, b) => `Could be ${a} or ${b}`,
+    SIM: 'Similarity', BEST: 'Closest', LOW: 'below threshold', AIM: 'Put the mushroom inside the white box',
+    TOXL: { deadly: 'Deadly', toxic: 'Poisonous', edible: 'Edible (expert check)', unknown: 'Toxicity unknown' },
+    TOXSAY: { deadly: 'Marked deadly in your library. Do not eat it, and wash your hands after touching it', toxic: 'Marked poisonous. Do not eat it', edible: 'Marked edible, but many poisonous look-alikes exist. Never rely on this alone', unknown: 'Toxicity unknown. Do not eat it' },
+    WARN: { deadly: 'Marked deadly: never eat it; wash hands after touching.', toxic: 'Marked poisonous: do not eat.', edible: 'Marked edible, but deadly look-alikes exist. Never rely on this.' },
+    ASK: 'What mushroom is this?', THINK: 'Let me look', NOKEY: 'No DeepSeek API key is set, so I can only give the library match',
+    ERR_KEY: 'The DeepSeek API key is not valid', ERR_PAY: 'The DeepSeek account has no balance left', ERR_BUSY: 'DeepSeek is busy, please try again later',
+    ERR_NET: 'Cannot reach DeepSeek, check the network', ERR_TIME: 'DeepSeek took too long, please try again', ERR: 'The AI answer failed',
+    TEST: 'Sound test. The mushroom identifier is ready.', Q: 'Question', CTX: 'On-device library match (colour and texture only, often wrong)',
+    CTX_EMPTY: 'The user library is empty', CTX_UNKNOWN: 'Not similar to anything in the user library', SEP: '. '
+  }
+};
+const VOICE_PREFS = { yue: ['zh-hk', 'yue', 'zh-tw', 'zh'], cmn: ['zh-cn', 'cmn', 'zh-tw', 'zh'], en: ['en-us', 'en-gb', 'en'] };
+const VOICE_LANG = { yue: 'zh-HK', cmn: 'zh-CN', en: 'en-US' };
+
+// ---------- AI 助手 ----------
+const DS_URL = 'https://api.deepseek.com/chat/completions';
+const DS_MODEL = 'deepseek-flash';          // DeepSeek 可以睇圖嘅模型
+const KEY_STORE = 'tp-ds-key';              // 同盲道程式共用(同一個網域先會共用)
+const SYS_PROMPT = {
+  yue: '你係蘑菇辨識助手。張相係用戶影到嘅蘑菇。用廣東話口語回答，最多四句、一百二十字以內，唔好用列點、emoji 或者 markdown。先講睇到嘅特徵（菌蓋顏色形狀、菌褶或者菌孔、菌柄、菌環、菌托），再講可能係邊一類，要講明唔肯定。一定要提醒：單靠相片唔可以判斷食唔食得，唔好食野外採嘅菇。如果相入面唔係蘑菇或者睇唔清，就直接講。用戶圖庫比對結果只係參考，可能錯。',
+  cmn: '你是蘑菇辨識助手。圖片是用戶拍到的蘑菇。用普通話口語回答，最多四句、一百二十字以內，不要用列表、emoji 或 markdown。先說看到的特徵（菌蓋顏色形狀、菌褶或菌孔、菌柄、菌環、菌托），再說可能是哪一類，要說明不確定。一定要提醒：只靠照片不能判斷能不能吃，不要吃野外採的菇。如果圖片裏不是蘑菇或看不清楚，就直接說。用戶圖庫比對結果只是參考，可能有錯。',
+  en: 'You are a mushroom identification helper. The image is a mushroom the user photographed. Answer in plain spoken English, at most four short sentences, with no lists, emoji or markdown. First describe the visible features (cap colour and shape, gills or pores, stem, ring, volva), then suggest what group it may belong to and say clearly that you are not certain. Always warn that edibility can never be judged from a photo and that wild mushrooms should not be eaten. If the image is not a mushroom or is unclear, say so. The user library match is only a hint and may be wrong.'
+};
+
+const ICON_MUSH = '<svg viewBox="0 0 48 48"><path fill="currentColor" d="M24 7C13 7 5 14.4 5 22.7c0 1.8 1.4 3.3 3.2 3.3h31.6c1.8 0 3.2-1.5 3.2-3.3C43 14.4 35 7 24 7z"/><path fill="currentColor" d="M18 28.5h12l1.3 10.3c.3 2.1-1.3 4-3.4 4h-7.8c-2.1 0-3.7-1.9-3.4-4z"/></svg>';
+const ICON_Q = '<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><path d="M17 17.5a7.5 7.5 0 1 1 10.6 6.8c-2.3 1.1-3.6 2.6-3.6 5.2v1"/><circle cx="24" cy="38" r="1.2" fill="currentColor"/></svg>';
+const ICON_NONE = '<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round"><circle cx="24" cy="24" r="15"/><path d="M13.5 34.5l21-21"/></svg>';
+const ICON_DOT = '<svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="7" fill="currentColor"/></svg>';
+
+// ---------- 元件 ----------
+const $ = id => document.getElementById(id);
+const statusEl = $('status'), iconEl = $('icon'), msgEl = $('msg'), subEl = $('sub');
+const warnEl = $('warnline'), resultsEl = $('results');
+const view = $('view'), placeholder = $('placeholder'), toastEl = $('toast');
+const btnCam = $('btnCam'), btnSnap = $('btnSnap'), btnFlip = $('btnFlip'), photoEl = $('photo');
+const btnLib = $('btnLib'), btnAsk = $('btnAsk'), boxHint = $('boxhint'), btnBox = $('btnBox');
+const answerEl = $('answer'), ansQ = $('ansQ'), ansA = $('ansA');
+const libCount = $('libCount'), libStat = $('libStat'), libEmpty = $('libEmpty'), spList = $('spList');
+const newName = $('newName'), newTox = $('newTox'), newFiles = $('newFiles'), btnNewFrame = $('btnNewFrame');
+const dirInput = $('dirInput'), jsonInput = $('jsonInput'), btnExport = $('btnExport'), btnClear = $('btnClear');
+const voiceEl = $('voice'), levelEl = $('level'), btnTest = $('btnTest'), aiQ = $('aiQ');
+const keyInput = $('keyInput'), keyState = $('keyState'), btnKeySave = $('btnKeySave'), btnKeyClear = $('btnKeyClear');
+const cropModal = $('cropModal'), cropCanvas = $('cropCanvas');
+const cam = $('cam');
+const vctx = view.getContext('2d'), cctx = cropCanvas.getContext('2d');
+const featCanvas = document.createElement('canvas'), fctx = featCanvas.getContext('2d', { willReadFrequently: true });
+const still = document.createElement('canvas');
+
+const VIEW_MAX = 720, ANALYZE_MS = 200, STABLE_MS = 700, STORE_MAX = 640;
+const FULL = () => ({ x: 0, y: 0, w: 1, h: 1 });
+let voice = 'yue', level = 2;
+let mode = 'idle', facing = 'environment', stream = null, src = null, fileUrl = null;   // mode: idle | camera | frozen | photo
+let box = FULL(), boxAuto = true;
+let lastDraw = 0, lastAnalyze = 0, candKey = '', candAt = 0, stableKey = '', lastDecision = null, resSig = '';
+let voices = [], holdUntil = 0, asking = false, memKey = '', toastTimer = 0, wakeLock = null;
+let lib = [], model = DEFAULT_MODEL, db = null, libBusy = false, cropState = null;
+
+// ---------- 小工具 ----------
+const lang = () => (voice === 'off' ? 'yue' : voice);
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const pct = c => Math.round(c * 100);
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const dims = s => s ? [s.videoWidth || s.naturalWidth || s.width || 0, s.videoHeight || s.naturalHeight || s.height || 0] : [0, 0];
+const isFull = b => b.x <= 0.001 && b.y <= 0.001 && b.w >= 0.998 && b.h >= 0.998;
+function h(tag, props, ...kids) {
+  const el = document.createElement(tag);
+  if (props) for (const [k, v] of Object.entries(props)) {
+    if (v == null || v === false) continue;
+    if (k === 'class') el.className = v;
+    else if (k === 'text') el.textContent = v;
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k in el && !k.includes('-')) el[k] = v;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const c of kids.flat()) if (c != null && c !== false) el.append(c);
+  return el;
+}
+function validCrop(c) {
+  if (!c || ![c.x, c.y, c.w, c.h].every(Number.isFinite)) return FULL();
+  const x = clamp(c.x, 0, 0.95), y = clamp(c.y, 0, 0.95);
+  return { x, y, w: clamp(c.w, 0.05, 1 - x), h: clamp(c.h, 0.05, 1 - y) };
+}
+function toast(text, ms = 4500) {
+  toastEl.textContent = text; toastEl.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => toastEl.classList.remove('show'), ms);
+}
+
+// ---------- 影像 ----------
+// 將來源嘅一個框(0..1 比例)畫成 S×S,讀出 RGBA
+function regionPixels(source, b, S, flip) {
+  const [sw, sh] = dims(source);
+  if (featCanvas.width !== S) { featCanvas.width = S; featCanvas.height = S; }
+  fctx.imageSmoothingEnabled = true; fctx.imageSmoothingQuality = 'high';
+  fctx.setTransform(flip ? -1 : 1, 0, 0, 1, flip ? S : 0, 0);
+  fctx.drawImage(source, b.x * sw, b.y * sh, Math.max(1, b.w * sw), Math.max(1, b.h * sh), 0, 0, S, S);
+  fctx.setTransform(1, 0, 0, 1, 0, 0);
+  return fctx.getImageData(0, 0, S, S).data;
+}
+function regionDataURL(source, b, max, quality = 0.85) {
+  const [sw, sh] = dims(source);
+  const w = Math.max(1, b.w * sw), ht = Math.max(1, b.h * sh), s = Math.min(1, max / Math.max(w, ht));
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(w * s)); c.height = Math.max(1, Math.round(ht * s));
+  const x = c.getContext('2d');
+  x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);   // 透明 PNG 用白底
+  x.imageSmoothingQuality = 'high';
+  x.drawImage(source, b.x * sw, b.y * sh, w, ht, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', quality);
+}
+function loadImg(url) {
+  return new Promise((res, rej) => {
+    const img = new Image();
+    img.onload = () => (img.naturalWidth ? res(img) : rej(new Error('empty')));
+    img.onerror = () => rej(new Error('decode'));
+    img.src = url;
+  });
+}
+async function fileToDataURL(file) {
+  const url = URL.createObjectURL(file);
+  try { return regionDataURL(await loadImg(url), FULL(), STORE_MAX); }
+  finally { URL.revokeObjectURL(url); }
+}
+const isImageFile = f => !/^\./.test(f.name) && (/^image\//.test(f.type) || /\.(jpe?g|png|webp|gif|bmp|heic|heif|avif)$/i.test(f.name));
+function expandBox(b, m) {
+  const x = Math.max(0, b.x - b.w * m), y = Math.max(0, b.y - b.h * m);
+  return { x, y, w: Math.min(1 - x, b.w * (1 + 2 * m)), h: Math.min(1 - y, b.h * (1 + 2 * m)) };
+}
+function drawBox(ctx, b, cw, ch) {
+  if (isFull(b)) return;
+  const x = b.x * cw, y = b.y * ch, w = b.w * cw, hh = b.h * ch;
+  ctx.save();
+  ctx.fillStyle = 'rgba(0,0,0,.45)';
+  ctx.beginPath(); ctx.rect(0, 0, cw, ch); ctx.rect(x, y, w, hh); ctx.fill('evenodd');
+  ctx.lineWidth = Math.max(2, cw / 240); ctx.strokeStyle = '#fff';
+  ctx.strokeRect(x, y, w, hh);
+  ctx.restore();
+}
+// 喺 canvas 上面拖框
+function attachBoxDrag(canvas, onChange, onDone) {
+  let start = null, moved = false;
+  const norm = e => {
+    const r = canvas.getBoundingClientRect();
+    return { x: clamp((e.clientX - r.left) / r.width, 0, 1), y: clamp((e.clientY - r.top) / r.height, 0, 1) };
+  };
+  canvas.addEventListener('pointerdown', e => {
+    start = norm(e); moved = false;
+    try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
+    e.preventDefault();
+  });
+  canvas.addEventListener('pointermove', e => {
+    if (!start) return;
+    const p = norm(e), w = Math.abs(p.x - start.x), hh = Math.abs(p.y - start.y);
+    if (!moved && w < 0.03 && hh < 0.03) return;
+    moved = true;
+    onChange({ x: Math.min(p.x, start.x), y: Math.min(p.y, start.y), w, h: hh });
+  });
+  const end = () => { if (!start) return; start = null; if (moved) onDone(); };
+  canvas.addEventListener('pointerup', end);
+  canvas.addEventListener('pointercancel', end);
+}
+
+// ---------- 設定儲存 ----------
+function save() { try { localStorage.setItem('mush-settings', JSON.stringify({ voice, level })); } catch (e) {} }
+function load() {
+  try {
+    const s = JSON.parse(localStorage.getItem('mush-settings') || 'null');
+    if (!s) return;
+    if (TXT[s.voice] || s.voice === 'off') voice = s.voice;
+    if (Number.isInteger(s.level) && s.level >= 0 && s.level <= 4) level = s.level;
+  } catch (e) {}
+}
+function syncControls() {
+  voiceEl.value = voice; levelEl.value = level;
+  msgEl.setAttribute('aria-live', voice === 'off' ? 'polite' : 'off');   // 內置語音開咗就唔好同讀屏軟件重複
+  answerEl.setAttribute('aria-live', voice === 'off' ? 'polite' : 'off');
+  btnAsk.textContent = (lang() === 'en' ? 'Ask AI: ' : '問 AI：') + TXT[lang()].ASK;
+}
+
+// ---------- 語音 ----------
+function loadVoices() { try { voices = speechSynthesis.getVoices() || []; } catch (e) {} }
+function pickVoice() {
+  if (!voices.length) loadVoices();
+  for (const pref of VOICE_PREFS[voice] || []) {
+    const v = voices.find(x => x.lang.replace('_', '-').toLowerCase().startsWith(pref));
+    if (v) return v;
+  }
+  return null;
+}
+// hold = true:AI 講緊嘢,期間唔好俾即時結果打斷
+function say(text, hold) {
+  if (voice === 'off' || !('speechSynthesis' in window) || !text) return;
+  try {
+    const u = new SpeechSynthesisUtterance(text);
+    const v = pickVoice();
+    if (v) { u.voice = v; u.lang = v.lang; } else u.lang = VOICE_LANG[voice];
+    u.rate = 1.05;
+    if (hold) holdUntil = performance.now() + 1500 + text.length * 300;
+    u.onend = u.onerror = () => { if (hold) holdUntil = performance.now() + 1200; };
+    const busy = speechSynthesis.speaking || speechSynthesis.pending;
+    speechSynthesis.cancel();
+    speechSynthesis.resume();
+    if (busy) setTimeout(() => speechSynthesis.speak(u), 80);   // 部分瀏覽器 cancel 後即刻 speak 會冇聲
+    else speechSynthesis.speak(u);
+  } catch (e) {}
+}
+
+// ---------- 顯示結果 ----------
+function setStatus(tone, icon, big, sub, state) {
+  statusEl.className = 'status tone-' + tone;
+  statusEl.dataset.state = state || 'INFO';
+  iconEl.innerHTML = icon; msgEl.textContent = big;
+  if (sub != null) subEl.textContent = sub;
+}
+function showError(title, detail) { setStatus('bad', ICON_NONE, title, detail, 'ERROR'); }
+function decisionText(d, L) {
+  const T = TXT[L];
+  if (!d || d.kind === 'EMPTY') return T.EMPTY;
+  const a = d.top[0];
+  if (d.kind === 'UNKNOWN') return T.UNKNOWN;
+  if (d.kind === 'AMBIG') {
+    const b = d.top[1], worst = TOX_RANK[a.sp.tox] >= TOX_RANK[b.sp.tox] ? a.sp.tox : b.sp.tox;
+    return T.AMBIG(a.sp.name, b.sp.name) + T.SEP + T.TOXSAY[worst];
+  }
+  return T.MATCH(a.sp.name, pct(a.conf)) + T.SEP + T.TOXSAY[a.sp.tox];
+}
+function renderDecision(d) {
+  const T = TXT[lang()];
+  let warn = null;
+  if (libBusy) setStatus('idle', ICON_DOT, T.LOADING, '', 'LOADING');
+  else if (d.kind === 'EMPTY') setStatus('idle', ICON_MUSH, T.EMPTY, T.EMPTY_SUB, 'EMPTY');
+  else {
+    const a = d.top[0];
+    if (d.kind === 'UNKNOWN') {
+      setStatus('idle', ICON_Q, T.UNKNOWN, `${T.BEST}：${a.sp.name} ${pct(a.conf)}%（${T.LOW}）`, 'UNKNOWN');
+    } else if (d.kind === 'AMBIG') {
+      const b = d.top[1], worst = TOX_RANK[a.sp.tox] >= TOX_RANK[b.sp.tox] ? a.sp.tox : b.sp.tox;
+      setStatus(TOX_TONE[worst], ICON_MUSH, T.AMBIG(a.sp.name, b.sp.name), `${pct(a.conf)}% / ${pct(b.conf)}%`, 'AMBIG');
+      warn = worst !== 'unknown' ? worst : (a.sp.tox === 'edible' || b.sp.tox === 'edible' ? 'edible' : null);
+    } else {
+      setStatus(TOX_TONE[a.sp.tox], ICON_MUSH, T.BIG(a.sp.name), `${T.SIM} ${pct(a.conf)}% · ${T.TOXL[a.sp.tox]}`, 'MATCH');
+      warn = a.sp.tox !== 'unknown' ? a.sp.tox : null;
+    }
+  }
+  warnEl.hidden = !warn;
+  if (warn) { warnEl.className = 'warnline ' + TOX_TONE[warn]; warnEl.textContent = T.WARN[warn]; }
+  renderResults(d);
+}
+function renderResults(d) {
+  const top = d && d.kind !== 'EMPTY' && !libBusy ? d.top.slice(0, 3) : [];
+  resultsEl.hidden = !top.length;
+  const sig = top.map(r => r.sp.id + '/' + r.img.id + '/' + r.sp.name + '/' + r.sp.tox).join('|');
+  if (sig !== resSig) {
+    resSig = sig;
+    resultsEl.replaceChildren(...top.map(r => h('button', { type: 'button', class: 'res', title: '睇呢種菇喺圖庫入面嘅相', onclick: () => showSpecies(r.sp.id) },
+      h('img', { src: r.img.thumb || r.img.src, alt: '' }),
+      h('div', null, h('span', { class: 'nm', text: r.sp.name }), h('span', { class: 'badge ' + r.sp.tox, text: TXT.yue.TOXL[r.sp.tox] }),
+        h('div', { class: 'bar' }, h('i'))),
+      h('span', { class: 'pct' }))));
+  }
+  top.forEach((r, i) => {
+    const el = resultsEl.children[i];
+    el.querySelector('.bar i').style.width = pct(r.conf) + '%';
+    el.querySelector('.pct').textContent = pct(r.conf) + '%';
+  });
+}
+function speakDecision(d) {
+  if (asking || performance.now() < holdUntil) return;
+  say(decisionText(d, lang()));
+}
+
+// ---------- 分析 ----------
+function defaultBox(sw, sh) {
+  if (mode !== 'camera' && mode !== 'frozen') return FULL();
+  const side = 0.7 * Math.min(sw, sh);
+  return { x: (sw - side) / 2 / sw, y: (sh - side) / 2 / sh, w: side / sw, h: side / sh };
+}
+function computeDecision() {
+  if (!lib.length) return { kind: 'EMPTY', top: [] };
+  const q = featurize(regionPixels(src, box, FEAT_SIZE, false), FEAT_SIZE);
+  return decide(rankSpecies(q, lib, model), level);
+}
+// live = 即時鏡頭(要穩定一陣先讀);否則即刻顯示,silent = 唔讀出
+function analyze(now, live, silent) {
+  if (!src) return;
+  const [sw, sh] = dims(src);
+  if (!sw || !sh) return;
+  if (boxAuto) box = defaultBox(sw, sh);
+  if (libBusy) { renderDecision({ kind: 'EMPTY', top: [] }); return; }
+  const d = computeDecision();
+  lastDecision = d;
+  const ids = d.kind === 'MATCH' ? d.top[0].sp.id : d.kind === 'AMBIG' ? [d.top[0].sp.id, d.top[1].sp.id].sort().join('+') : '';
+  const key = d.kind + ':' + ids;
+  if (!live) { stableKey = key; renderDecision(d); if (!silent) speakDecision(d); return; }
+  if (key !== candKey) { candKey = key; candAt = now; }
+  if (key === stableKey) renderDecision(d);
+  else if (now - candAt >= STABLE_MS) { stableKey = key; renderDecision(d); speakDecision(d); }
+  else if (stableKey) renderResults(d);
+}
+function drawView() {
+  const [sw, sh] = dims(src);
+  if (!sw || !sh) return;
+  if (boxAuto) box = defaultBox(sw, sh);
+  const ds = Math.min(2, VIEW_MAX / Math.max(sw, sh));
+  const cw = Math.round(sw * ds), ch = Math.round(sh * ds);
+  if (view.width !== cw || view.height !== ch) { view.width = cw; view.height = ch; }
+  vctx.drawImage(src, 0, 0, cw, ch);
+  drawBox(vctx, box, cw, ch);
+}
+function loop(ts) {
+  requestAnimationFrame(loop);
+  if (mode !== 'camera' || !src) return;
+  if (ts - lastDraw >= 33) { lastDraw = ts; try { drawView(); } catch (e) {} }
+  if (ts - lastAnalyze >= ANALYZE_MS) { lastAnalyze = ts; try { analyze(ts, true); } catch (e) { console.error(e); } }
+}
+function refreshStill(silent) {
+  if (mode !== 'photo' && mode !== 'frozen') return;
+  drawView(); analyze(performance.now(), false, silent);
+}
+
+// ---------- 影像來源 ----------
+async function keepAwake(on) {
+  try {
+    if (on && 'wakeLock' in navigator && !wakeLock) {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    } else if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; }
+  } catch (e) {}
+}
+function updateButtons() {
+  btnCam.textContent = stream ? '停止鏡頭' : '開啟鏡頭';
+  btnCam.classList.toggle('on', !!stream);
+  btnSnap.disabled = !(mode === 'camera' || mode === 'frozen');
+  btnSnap.textContent = mode === 'frozen' ? '返回即時鏡頭' : '影低辨識';
+  boxHint.hidden = mode === 'idle';
+  view.hidden = mode === 'idle'; placeholder.hidden = mode !== 'idle';
+}
+function stopAll() {
+  mode = 'idle'; src = null;
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  cam.srcObject = null;
+  if (fileUrl) { URL.revokeObjectURL(fileUrl); fileUrl = null; }
+  try { speechSynthesis.cancel(); } catch (e) {}
+  keepAwake(false);
+  candKey = stableKey = ''; lastDecision = null;
+  updateButtons();
+}
+async function startCamera() {
+  stopAll();
+  const T = TXT[lang()];
+  say(T.START);   // 喺撳掣嗰下即刻講,手機瀏覽器先肯出聲
+  if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    showError('呢度用唔到即時鏡頭', '瀏覽器只容許 HTTPS 網址或者電腦本機檔案開鏡頭。可以先用「上載相片辨識」。');
+    return;
+  }
+  setStatus('idle', ICON_DOT, T.WAIT, '等緊鏡頭權限…', 'WAIT');
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: false, video: { facingMode: { ideal: facing }, width: { ideal: 1280 }, height: { ideal: 720 } }
+    });
+  } catch (e) {
+    const why = {
+      NotAllowedError: '鏡頭權限被拒絕。請喺瀏覽器網址列嘅鎖頭/鏡頭圖示度容許使用鏡頭，再撳一次。',
+      NotFoundError: '呢部設備搵唔到鏡頭。可以用「上載相片辨識」。',
+      NotReadableError: '鏡頭俾其他程式佔用緊，請關閉佢再試。'
+    }[e.name] || ('原因：' + (e.message || e.name));
+    showError('開唔到鏡頭', why);
+    return;
+  }
+  cam.srcObject = stream;
+  try { await cam.play(); } catch (e) {}
+  src = cam; mode = 'camera'; boxAuto = true; candKey = stableKey = '';
+  updateButtons(); keepAwake(true);
+  setStatus('idle', ICON_DOT, T.WAIT, T.AIM, 'WAIT');
+}
+function freeze() {
+  const [sw, sh] = dims(cam);
+  if (!sw || !sh) return;
+  still.width = sw; still.height = sh;
+  still.getContext('2d').drawImage(cam, 0, 0, sw, sh);
+  src = still; mode = 'frozen';
+  updateButtons(); refreshStill(false);
+}
+function unfreeze() {
+  if (!stream) return;
+  src = cam; mode = 'camera'; candKey = stableKey = '';
+  updateButtons();
+  setStatus('idle', ICON_DOT, TXT[lang()].WAIT, TXT[lang()].AIM, 'WAIT');
+}
+function openPhoto(file) {
+  if (!file) return;
+  stopAll();
+  fileUrl = URL.createObjectURL(file);
+  loadImg(fileUrl).then(img => {
+    src = img; mode = 'photo'; boxAuto = true;
+    updateButtons(); refreshStill(false);
+  }).catch(() => showError('開唔到呢張相', '請試下 JPG 或者 PNG。'));
+}
+
+// ---------- 圖庫:儲存(IndexedDB) ----------
+function openDB() {
+  return new Promise((res, rej) => {
+    if (!('indexedDB' in window)) { rej(new Error('no indexedDB')); return; }
+    const r = indexedDB.open('mushroom-id', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('species', { keyPath: 'id' });
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+    r.onblocked = () => rej(new Error('blocked'));
+  });
+}
+function tx(rw, fn) {
+  if (!db) return Promise.resolve(null);
+  return new Promise((res, rej) => {
+    const t = db.transaction('species', rw ? 'readwrite' : 'readonly');
+    const req = fn(t.objectStore('species'));
+    t.oncomplete = () => res(req ? req.result : null);
+    t.onerror = () => rej(t.error);
+    t.onabort = () => rej(t.error);
+  });
+}
+const record = sp => ({ id: sp.id, name: sp.name, tox: sp.tox, note: sp.note, created: sp.created, images: sp.images.map(im => ({ id: im.id, src: im.src, crop: im.crop })) });
+async function persist(sp) {
+  try { await tx(true, st => st.put(record(sp))); }
+  catch (e) { toast(/quota/i.test(e && (e.name + e.message)) ? '瀏覽器儲存空間唔夠，請刪走啲相或者先匯出圖庫' : '儲存圖庫失敗：' + (e && e.message)); }
+}
+async function unpersist(id) { try { await tx(true, st => st.delete(id)); } catch (e) {} }
+
+// ---------- 圖庫:內容 ----------
+async function computeItem(im) {
+  const img = await loadImg(im.src);
+  im.f = featurize(regionPixels(img, im.crop, FEAT_SIZE, false), FEAT_SIZE);
+  im.ff = featurize(regionPixels(img, im.crop, FEAT_SIZE, true), FEAT_SIZE);
+  im.thumb = regionDataURL(img, im.crop, 160, 0.8);
+}
+const normName = s => s.normalize('NFC').trim().toLowerCase();
+function findOrCreate(name, tox) {
+  let sp = lib.find(s => normName(s.name) === normName(name));
+  if (!sp) { sp = { id: uid(), name, tox: tox || 'unknown', note: '', created: Date.now(), images: [] }; lib.push(sp); }
+  else if (tox && sp.tox === 'unknown') sp.tox = tox;
+  return sp;
+}
+function afterLibChange() {
+  model = buildModel(lib);
+  renderLib();
+  resSig = '';
+  if (mode === 'photo' || mode === 'frozen') refreshStill(true);
+  else if (mode === 'camera') { candKey = stableKey = ''; }
+}
+async function addSources(sp, sources, progress) {
+  let ok = 0;
+  for (const s of sources) {
+    if (progress) progress();
+    try {
+      const im = { id: uid(), src: typeof s === 'string' ? s : await fileToDataURL(s), crop: FULL() };
+      await computeItem(im);
+      sp.images.push(im); ok++;
+    } catch (e) {}
+  }
+  return ok;
+}
+async function withBusy(fn) {
+  if (libBusy) { toast('圖庫處理緊，請等一等', 2500); return; }
+  libBusy = true;
+  try { await fn(); }
+  catch (e) { console.error(e); toast('出錯：' + (e && e.message || e)); }
+  finally {
+    libBusy = false;
+    lib = lib.filter(sp => sp.images.length);
+    afterLibChange();
+  }
+}
+// 一次加入好多張:資料夾 → 子資料夾名;否則 → 檔名
+function importFiles(files, isDir) {
+  return withBusy(async () => {
+    const groups = new Map();
+    for (const f of files) {
+      if (!isImageFile(f)) continue;
+      const k = groupKey(f, isDir);
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(f);
+    }
+    if (!groups.size) { toast('揀嘅檔案入面搵唔到相片'); return; }
+    const total = [...groups.values()].reduce((s, a) => s + a.length, 0);
+    let done = 0, ok = 0;
+    const touched = new Set();
+    for (const [raw, fs] of groups) {
+      const pn = parseName(raw);
+      const sp = findOrCreate(pn.name || '未命名', pn.tox);
+      ok += await addSources(sp, fs, () => { libStat.textContent = `加入緊 ${++done}/${total}…`; });
+      if (sp.images.length) { await persist(sp); touched.add(sp.id); }
+    }
+    libStat.textContent = `加入咗 ${ok} 張相到 ${touched.size} 種菇` + (ok < total ? `（${total - ok} 張開唔到）` : '');
+  });
+}
+// getSp:品種,或者一個會返回品種嘅 function(喺 withBusy 入面先建立,避免留低空品種)
+function addFilesTo(getSp, files) {
+  return withBusy(async () => {
+    files = files.filter(isImageFile);
+    if (!files.length) { toast('揀嘅檔案入面搵唔到相片', 2500); return; }
+    const sp = typeof getSp === 'function' ? getSp() : getSp;
+    let done = 0;
+    const ok = await addSources(sp, files, () => { libStat.textContent = `加入緊 ${++done}/${files.length}…`; });
+    if (ok) await persist(sp);
+    libStat.textContent = `「${sp.name}」加入咗 ${ok} 張相` + (ok < files.length ? `（${files.length - ok} 張開唔到）` : '');
+  });
+}
+function addFrameTo(getSp) {
+  if (!src) { toast(TXT.yue.NOSRC, 2500); return; }
+  const url = regionDataURL(src, box, STORE_MAX);
+  return withBusy(async () => {
+    const sp = getSp();
+    if (!sp) return;
+    if (await addSources(sp, [url])) { await persist(sp); libStat.textContent = `已將畫面框內加入「${sp.name}」`; }
+  });
+}
+function renameSp(sp, input) {
+  const pn = parseName(input.value);
+  if (!pn.name) { input.value = sp.name; return; }
+  sp.name = pn.name; if (pn.tox) sp.tox = pn.tox;
+  persist(sp); afterLibChange();
+}
+async function deleteSp(sp) {
+  if (!confirm(`刪除「${sp.name}」同埋佢嘅 ${sp.images.length} 張相？`)) return;
+  lib = lib.filter(s => s !== sp);
+  await unpersist(sp.id);
+  afterLibChange();
+}
+function showSpecies(id) {
+  const el = spList.querySelector(`[data-id="${CSS.escape(id)}"]`);
+  if (!el) return;
+  el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
+}
+function renderLib() {
+  const nImg = lib.reduce((s, sp) => s + sp.images.length, 0);
+  libCount.textContent = `${lib.length} 種 · ${nImg} 張`;
+  btnLib.textContent = `自訂圖庫（${lib.length} 種）`;
+  libEmpty.hidden = lib.length > 0;
+  spList.replaceChildren(...lib.map(spCard));
+}
+function spCard(sp) {
+  const fid = 'f-' + sp.id;
+  const nameIn = h('input', { type: 'text', value: sp.name, maxLength: 40, 'aria-label': '品種名稱', onchange: () => renameSp(sp, nameIn) });
+  const toxSel = h('select', { 'aria-label': '毒性標記', onchange: () => { sp.tox = toxSel.value; persist(sp); afterLibChange(); } },
+    TOX_KEYS.map(k => h('option', { value: k, text: TXT.yue.TOXL[k] })));
+  toxSel.value = sp.tox;
+  const noteIn = h('input', { type: 'text', value: sp.note || '', maxLength: 200, placeholder: '備註：特徵、出處…', 'aria-label': '備註',
+    onchange: () => { sp.note = noteIn.value.trim(); persist(sp); } });
+  const fileIn = h('input', { type: 'file', accept: 'image/*', multiple: true, class: 'sr', id: fid,
+    onchange: () => { const fs = [...fileIn.files]; fileIn.value = ''; addFilesTo(sp, fs); } });
+  return h('div', { class: 'sp', 'data-id': sp.id },
+    h('div', { class: 'sp-head' }, nameIn, toxSel),
+    noteIn,
+    h('div', { class: 'thumbs' },
+      sp.images.map((im, k) => h('button', { type: 'button', class: 'th', title: '撳一下裁剪或者刪除', 'aria-label': `${sp.name} 第 ${k + 1} 張，撳一下裁剪或者刪除`, onclick: () => openCrop(sp, im) },
+        h('img', { src: im.thumb || im.src, alt: '' }), isFull(im.crop) ? null : h('span', { class: 'tag', text: '已裁' }))),
+      h('label', { class: 'th add btn', for: fid, title: '加相', 'aria-label': `幫「${sp.name}」加相` }, '+'), fileIn),
+    h('div', { class: 'btnrow' },
+      h('span', { class: 'cnt', text: `${sp.images.length} 張` }),
+      h('button', { type: 'button', class: 'small', text: '加入畫面框內', onclick: () => addFrameTo(() => sp) }),
+      h('button', { type: 'button', class: 'small del', text: '刪除品種', onclick: () => deleteSp(sp) })));
+}
+
+// ---------- 圖庫:匯出/匯入 ----------
+function exportLib() {
+  if (!lib.length) { toast('圖庫未有嘢可以匯出', 2500); return; }
+  const data = { app: 'mushroom-id', version: 1, exported: new Date().toISOString(),
+    species: lib.map(sp => ({ name: sp.name, tox: sp.tox, note: sp.note, images: sp.images.map(im => ({ src: im.src, crop: im.crop })) })) };
+  const url = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
+  const a = h('a', { href: url, download: 'library.json' });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  libStat.textContent = `已匯出 library.json（${lib.length} 種）`;
+}
+const DATA_IMG = /^data:image\/(png|jpe?g|webp|gif|bmp|avif);base64,[A-Za-z0-9+/=\s]+$/;
+const REL_IMG = /^(?![a-z][a-z0-9+.-]*:)(?!\/)[^<>"'\n]+\.(jpe?g|png|webp|gif|bmp|avif)$/i;
+// 匯入:相可以係 base64(data:),亦可以係同網頁同一個網站嘅相對路徑,例如 mushrooms/毒蠅傘/1.jpg
+async function importData(data) {
+  if (!data || !Array.isArray(data.species)) throw new Error('唔係蘑菇圖庫檔（library.json）');
+  const total = data.species.reduce((s, x) => s + (Array.isArray(x && x.images) ? x.images.length : 0), 0);
+  let done = 0, ok = 0, nSp = 0;
+  for (const s of data.species) {
+    if (!s || !Array.isArray(s.images)) continue;
+    const pn = parseName(s.name);
+    const sp = findOrCreate(pn.name || '未命名', TOX_TONE[s.tox] ? s.tox : pn.tox);
+    if (typeof s.note === 'string' && !sp.note) sp.note = s.note.slice(0, 200);
+    const before = sp.images.length;
+    for (const it of s.images) {
+      libStat.textContent = `匯入緊 ${++done}/${total}…`;
+      let ref = typeof it === 'string' ? it : it && it.src;
+      if (typeof ref !== 'string') continue;
+      if (!ref.startsWith('data:')) ref = ref.trim().replace(/\\/g, '/');   // Windows 路徑用 \ 都得
+      if (!(DATA_IMG.test(ref) || REL_IMG.test(ref))) continue;
+      try {
+        const img = await loadImg(ref);
+        const keep = ref.startsWith('data:') && Math.max(img.naturalWidth, img.naturalHeight) <= STORE_MAX && ref.length < 600000;
+        const im = { id: uid(), src: keep ? ref : regionDataURL(img, FULL(), STORE_MAX), crop: validCrop(it && it.crop) };
+        await computeItem(im);
+        sp.images.push(im); ok++;
+      } catch (e) {}
+    }
+    if (sp.images.length > before) { nSp++; await persist(sp); }
+  }
+  return { species: nSp, images: ok, skipped: total - ok };
+}
+function importJSONFile(file) {
+  return withBusy(async () => {
+    let data;
+    try { data = JSON.parse(await file.text()); } catch (e) { throw new Error('讀唔到呢個檔，唔係 JSON'); }
+    const r = await importData(data);
+    libStat.textContent = `匯入咗 ${r.species} 種、${r.images} 張相` + (r.skipped ? `（${r.skipped} 張略過）` : '');
+  });
+}
+async function clearLib() {
+  if (!lib.length) return;
+  if (!confirm('清空成個圖庫？刪咗就冇得返轉頭，建議先「匯出圖庫」。')) return;
+  lib = [];
+  try { await tx(true, st => st.clear()); } catch (e) {}
+  libStat.textContent = '已清空圖庫';
+  afterLibChange();
+}
+async function initLib() {
+  libBusy = true;
+  libStat.textContent = '載入緊圖庫…';
+  try { db = await openDB(); }
+  catch (e) { db = null; }
+  let recs = [];
+  try { recs = (await tx(false, st => st.getAll())) || []; } catch (e) {}
+  recs.sort((a, b) => (a.created || 0) - (b.created || 0));
+  const total = recs.reduce((s, r) => s + (r.images ? r.images.length : 0), 0);
+  let n = 0;
+  for (const r of recs) {
+    const sp = { id: r.id, name: r.name || '未命名', tox: TOX_TONE[r.tox] ? r.tox : 'unknown', note: r.note || '', created: r.created || 0, images: [] };
+    for (const im of r.images || []) {
+      libStat.textContent = `載入緊圖庫 ${++n}/${total}…`;
+      const item = { id: im.id || uid(), src: im.src, crop: validCrop(im.crop) };
+      try { await computeItem(item); sp.images.push(item); } catch (e) {}
+    }
+    lib.push(sp);
+  }
+  libStat.textContent = db ? '' : '呢個瀏覽器存唔到圖庫（可能係私密瀏覽），關咗網頁就會冇咗，記得匯出。';
+  // 圖庫係空嘅,而網頁旁邊有 library.json,就自動載入(例如放咗喺 GitHub repo)
+  if (!lib.length && /^https?:$/.test(location.protocol)) {
+    try {
+      const r = await fetch('library.json', { cache: 'no-cache' });
+      if (r.ok) {
+        const res = await importData(await r.json());
+        if (res.images) libStat.textContent = `已載入網站圖庫：${res.species} 種、${res.images} 張`;
+      }
+    } catch (e) {}
+  }
+  libBusy = false;
+  afterLibChange();
+}
+
+// ---------- 裁剪 ----------
+async function openCrop(sp, im) {
+  if (libBusy) { toast('圖庫處理緊，請等一等', 2500); return; }
+  let img;
+  try { img = await loadImg(im.src); } catch (e) { toast('開唔到呢張相'); return; }
+  cropState = { sp, im, img, box: { ...im.crop } };
+  const s = Math.min(1, 900 / Math.max(img.naturalWidth, img.naturalHeight));
+  cropCanvas.width = Math.round(img.naturalWidth * s); cropCanvas.height = Math.round(img.naturalHeight * s);
+  drawCrop();
+  cropModal.hidden = false;
+  $('cropSave').focus();
+}
+function drawCrop() {
+  if (!cropState) return;
+  cctx.drawImage(cropState.img, 0, 0, cropCanvas.width, cropCanvas.height);
+  drawBox(cctx, cropState.box, cropCanvas.width, cropCanvas.height);
+}
+function closeCrop() { cropModal.hidden = true; cropState = null; btnLib.focus({ preventScroll: true }); }
+async function saveCrop() {
+  const cs = cropState;
+  if (!cs) return;
+  if (cs.box.w < 0.06 || cs.box.h < 0.06) { toast('框太細，請拖大啲', 2500); return; }
+  closeCrop();
+  await withBusy(async () => {
+    cs.im.crop = validCrop(cs.box);
+    await computeItem(cs.im);
+    await persist(cs.sp);
+  });
+}
+async function deleteCropImage() {
+  const cs = cropState;
+  if (!cs || !confirm(`喺「${cs.sp.name}」刪除呢張相？`)) return;
+  closeCrop();
+  cs.sp.images = cs.sp.images.filter(x => x !== cs.im);
+  if (cs.sp.images.length) await persist(cs.sp);
+  else { lib = lib.filter(s => s !== cs.sp); await unpersist(cs.sp.id); }
+  afterLibChange();
+}
+
+// ---------- AI 助手 ----------
+function getKey() { try { return localStorage.getItem(KEY_STORE) || memKey; } catch (e) { return memKey; } }
+function setKey(k) {
+  memKey = k;
+  try { if (k) localStorage.setItem(KEY_STORE, k); else localStorage.removeItem(KEY_STORE); } catch (e) {}
+  syncKey();
+}
+function syncKey() {
+  const k = getKey();
+  keyState.textContent = k ? '已設定（尾四位 ' + k.slice(-4) + '）' : '未設定';
+  btnKeyClear.hidden = !k;
+  keyInput.value = '';
+  keyInput.placeholder = k ? '已儲存；要換就輸入新 Key' : 'sk-…';
+}
+function showAnswer(q, a) {
+  answerEl.hidden = false;
+  ansQ.textContent = (lang() === 'en' ? 'Q: ' : '問：') + q;
+  ansA.textContent = a;
+}
+function localContext(d, L) {
+  const T = TXT[L];
+  if (!d || d.kind === 'EMPTY') return T.CTX_EMPTY;
+  const list = d.top.slice(0, 3).map((r, i) => `${i + 1}. ${r.sp.name}（${T.TOXL[r.sp.tox]}）${pct(r.conf)}%`).join(L === 'en' ? '; ' : '；');
+  return (d.kind === 'UNKNOWN' ? T.CTX_UNKNOWN + (L === 'en' ? '. ' : '。') : '') + list;
+}
+async function callDeepSeek(question, image, key, ctxText) {
+  const L = lang(), T = TXT[L];
+  const content = [{ type: 'text', text: T.Q + '：' + question + '\n' + T.CTX + '：' + ctxText }];
+  if (image) content.push({ type: 'image_url', image_url: { url: image, detail: 'low' } });
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 25000);
+  try {
+    const r = await fetch(DS_URL, {
+      method: 'POST', signal: ctl.signal,
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key },
+      body: JSON.stringify({
+        model: DS_MODEL,
+        messages: [{ role: 'system', content: SYS_PROMPT[L] }, { role: 'user', content }],
+        thinking: { type: 'disabled' },   // 唔使深度思考,答得快啲
+        max_tokens: 300, temperature: 0.3, stream: false
+      })
+    });
+    if (!r.ok) {
+      const err = new Error('HTTP ' + r.status); err.status = r.status;
+      try { err.detail = (await r.json()).error.message || ''; } catch (e) { err.detail = ''; }
+      throw err;
+    }
+    const data = await r.json();
+    const text = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
+    if (!text) throw Object.assign(new Error('empty'), { status: 0 });
+    return text.replace(/[*#`>_]/g, '').replace(/\s*\n+\s*/g, ' ').trim();
+  } finally { clearTimeout(timer); }
+}
+async function ask() {
+  if (asking) return;
+  const L = lang(), T = TXT[L];
+  const question = aiQ.value.trim() || T.ASK;
+  if (!src) { showAnswer(question, T.NOSRC); say(T.NOSRC, true); return; }
+  if (mode === 'camera' && !libBusy) lastDecision = computeDecision();
+  const d = lastDecision;
+  const key = getKey();
+  if (!key) {
+    const t = decisionText(d, L) + T.SEP + T.NOKEY;
+    showAnswer(question, t); say(t, true); return;
+  }
+  asking = true; btnAsk.disabled = true;
+  showAnswer(question, '…');
+  say(T.THINK, true);
+  try {
+    const image = regionDataURL(src, expandBox(box, 0.1), 512, 0.75), ctxText = localContext(d, L);
+    let text;
+    try { text = await callDeepSeek(question, image, key, ctxText); }
+    catch (e) {
+      if (e.status === 400 && /image/i.test(e.detail || '')) text = await callDeepSeek(question, null, key, ctxText);   // 模型唔收圖就淨係用文字
+      else throw e;
+    }
+    showAnswer(question, text); say(text, true);
+  } catch (e) {
+    const t = e.name === 'AbortError' ? T.ERR_TIME : e.status === 401 ? T.ERR_KEY : e.status === 402 ? T.ERR_PAY
+      : (e.status === 429 || e.status >= 500) ? T.ERR_BUSY : e.status ? T.ERR + '（' + e.status + '）' : T.ERR_NET;
+    showAnswer(question, t); say(t, true);
+  } finally {
+    asking = false; btnAsk.disabled = false;
+  }
+}
+
+// ---------- 操作 ----------
+btnCam.addEventListener('click', () => {
+  if (stream) { stopAll(); setStatus('idle', ICON_DOT, TXT[lang()].IDLE, '撳「開啟鏡頭」或者「上載相片辨識」', 'IDLE'); }
+  else startCamera();
+});
+btnSnap.addEventListener('click', () => { if (mode === 'camera') freeze(); else if (mode === 'frozen') unfreeze(); });
+btnFlip.addEventListener('click', () => {
+  facing = facing === 'environment' ? 'user' : 'environment';
+  if (stream) startCamera(); else toast(facing === 'user' ? '下次會開前鏡頭' : '下次會開後鏡頭', 2000);
+});
+photoEl.addEventListener('change', () => { openPhoto(photoEl.files[0]); photoEl.value = ''; });
+btnLib.addEventListener('click', () => {
+  $('lib').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  setTimeout(() => newName.focus({ preventScroll: true }), 400);
+});
+btnBox.addEventListener('click', () => {
+  boxAuto = true;
+  if (mode === 'camera') { candKey = stableKey = ''; } else refreshStill(false);
+});
+attachBoxDrag(view, b => {
+  box = b; boxAuto = false;
+  if (mode !== 'camera') drawView();
+}, () => {
+  if (box.w < 0.06 || box.h < 0.06) { boxAuto = true; toast('框太細，已經還原', 2000); }
+  if (mode === 'camera') { candKey = stableKey = ''; } else refreshStill(false);
+});
+newFiles.addEventListener('change', () => {
+  const fs = [...newFiles.files]; newFiles.value = '';
+  const pn = parseName(newName.value);
+  if (!pn.name) { importFiles(fs, false); return; }
+  addFilesTo(() => { newName.value = ''; return findOrCreate(pn.name, pn.tox || newTox.value); }, fs);
+});
+btnNewFrame.addEventListener('click', () => {
+  const pn = parseName(newName.value);
+  if (!pn.name) { toast('請先輸入品種名稱', 2500); newName.focus(); return; }
+  if (!src) { toast(TXT.yue.NOSRC, 2500); return; }
+  addFrameTo(() => { newName.value = ''; return findOrCreate(pn.name, pn.tox || newTox.value); });
+});
+dirInput.addEventListener('change', () => { const fs = [...dirInput.files]; dirInput.value = ''; importFiles(fs, true); });
+jsonInput.addEventListener('change', () => { const f = jsonInput.files[0]; jsonInput.value = ''; if (f) importJSONFile(f); });
+btnExport.addEventListener('click', exportLib);
+btnClear.addEventListener('click', clearLib);
+attachBoxDrag(cropCanvas, b => { if (cropState) { cropState.box = b; drawCrop(); } }, () => {});
+$('cropSave').addEventListener('click', saveCrop);
+$('cropFull').addEventListener('click', () => { if (cropState) { cropState.box = FULL(); drawCrop(); } });
+$('cropDel').addEventListener('click', deleteCropImage);
+$('cropCancel').addEventListener('click', closeCrop);
+cropModal.addEventListener('click', e => { if (e.target === cropModal) closeCrop(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !cropModal.hidden) closeCrop(); });
+voiceEl.addEventListener('change', () => {
+  voice = voiceEl.value; save(); syncControls();
+  if (lastDecision && mode !== 'idle') renderDecision(lastDecision);
+});
+levelEl.addEventListener('input', () => {
+  level = +levelEl.value; save();
+  if (mode === 'camera') { candKey = stableKey = ''; } else refreshStill(true);
+});
+btnTest.addEventListener('click', () => {
+  if (voice === 'off') { toast('語音而家係「關閉」，請先揀語言', 2500); return; }
+  say(TXT[lang()].TEST, true);
+  setTimeout(() => { if (!pickVoice()) toast('呢部機搵唔到對應語言嘅聲音，會用預設聲音讀', 3500); }, 300);
+});
+btnAsk.addEventListener('click', ask);
+aiQ.addEventListener('keydown', e => { if (e.key === 'Enter') ask(); });
+btnKeySave.addEventListener('click', () => {
+  const k = keyInput.value.trim();
+  if (!k) { toast('請先輸入 API Key', 2000); return; }
+  if (!/^sk-[A-Za-z0-9_-]{10,}$/.test(k)) { toast('格式唔啱：DeepSeek API Key 應該係 sk- 開頭', 3000); return; }
+  setKey(k); toast('已儲存，只存喺呢部機', 2500);
+});
+keyInput.addEventListener('keydown', e => { if (e.key === 'Enter') btnKeySave.click(); });
+btnKeyClear.addEventListener('click', () => { setKey(''); toast('已清除 API Key', 2000); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && stream) keepAwake(true); });
+
+load();
+if (!('webkitdirectory' in dirInput)) { $('dirLabel').hidden = true; $('dirHint').hidden = true; }
+if ('speechSynthesis' in window) {
+  loadVoices();
+  try { speechSynthesis.addEventListener('voiceschanged', loadVoices); } catch (e) { speechSynthesis.onvoiceschanged = loadVoices; }
+}
+syncControls();
+syncKey();
+setStatus('idle', ICON_DOT, TXT[lang()].IDLE, null, 'IDLE');
+updateButtons();
+renderLib();
+initLib();
+requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
